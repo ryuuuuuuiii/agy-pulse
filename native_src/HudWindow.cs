@@ -22,7 +22,7 @@ namespace AGYPulse
     public class HudWindow : Window
     {
         private const double WidgetWidth = 392.0;
-        private const double HeightFull = 678.0;
+        private const double HeightFull = 714.0;
         private const double HeightCompact = 166.0;
 
         private static readonly string[] DaysId = { "Min", "Sen", "Sel", "Rab", "Kam", "Jum", "Sab" };
@@ -118,6 +118,8 @@ namespace AGYPulse
         private TextBlock _vDisk0Lbl, _vDisk1Lbl;
         private TextBlock _vCpuVal, _vRamVal, _vDiskCVal, _vDiskDVal;
         private Border _vCpuBar, _vRamBar, _vDiskCBar, _vDiskDBar;
+        private Border _ssdStrip;
+        private TextBlock _ssdWritesVal, _ssdMetaVal;
         private Ellipse _netDot;
         private TextBlock _netTxt, _uptimeTxt, _scanMsTxt;
 
@@ -1075,6 +1077,28 @@ namespace AGYPulse
             var vc3 = MakeVitalCell(_vDisk1Lbl, _vDiskDVal, _vDiskDBar); Grid.SetRow(vc3, 2); Grid.SetColumn(vc3, 2); vg.Children.Add(vc3);
             vSp.Children.Add(vg);
 
+            // NVMe SSD Total Host Writes + Health/Temp strip
+            var ssdRow = new Grid();
+            var ssdLeft = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            ssdLeft.Children.Add(new TextBlock { Text = "Host Writes", FontSize = 10, Foreground = BrushHex("#A8B7CF"), Margin = new Thickness(0, 0, 7, 0), VerticalAlignment = VerticalAlignment.Center });
+            _ssdWritesVal = new TextBlock { Text = "--", FontFamily = FontMono, FontSize = 10.5, FontWeight = FontWeights.SemiBold, Foreground = BrushHex("#38BDF8"), VerticalAlignment = VerticalAlignment.Center };
+            ssdLeft.Children.Add(_ssdWritesVal);
+            _ssdMetaVal = new TextBlock { Text = "--", FontFamily = FontMono, FontSize = 9.8, Foreground = BrushHex("#34D399"), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
+            ssdRow.Children.Add(ssdLeft);
+            ssdRow.Children.Add(_ssdMetaVal);
+            _ssdStrip = new Border
+            {
+                Child = ssdRow,
+                CornerRadius = new CornerRadius(7),
+                Padding = new Thickness(8, 5, 8, 5),
+                Margin = new Thickness(0, 7, 0, 0),
+                Background = new SolidColorBrush(Color.FromArgb(105, 6, 10, 24)),
+                BorderBrush = new SolidColorBrush(Color.FromArgb(22, 255, 255, 255)),
+                BorderThickness = new Thickness(1),
+                ToolTip = "NVMe SSD Total Host Writes & Health"
+            };
+            vSp.Children.Add(_ssdStrip);
+
             // Footer strip
             var fDiv = new Border { Height = 1, Background = new SolidColorBrush(Color.FromArgb(22, 255, 255, 255)), Margin = new Thickness(0, 8, 0, 6) };
             vSp.Children.Add(fDiv);
@@ -1488,7 +1512,7 @@ namespace AGYPulse
                 var result = await Task.Run(() =>
                 {
                     var agy = _telemetry.Collect(forceRescan);
-                    var sys = WinGlass.CollectSystem();
+                    var sys = WinGlass.CollectSystem(forceRescan);
                     return Tuple.Create(agy, sys);
                 });
                 _agy = result.Item1;
@@ -1567,6 +1591,38 @@ namespace AGYPulse
                 _vDisk1Lbl.Text = "Storage " + d0.Drive;
                 _vDiskDVal.Text = string.Format(CultureInfo.InvariantCulture, "{0:0.#}%", d0.Percent);
                 SetBarRatio(_vDiskDBar, d0.Percent / 100.0);
+            }
+
+            if (_sys.Ssd != null && _sys.Ssd.Available)
+            {
+                string wStr = _sys.Ssd.HostWritesGb >= 1024.0
+                    ? string.Format(CultureInfo.InvariantCulture, "{0} GB ({1:0.00} TB)", ConfigStore.FmtInt((long)Math.Round(_sys.Ssd.HostWritesGb)), _sys.Ssd.HostWritesTb)
+                    : string.Format(CultureInfo.InvariantCulture, "{0:0.0} GB", _sys.Ssd.HostWritesGb);
+                _ssdWritesVal.Text = wStr;
+                _ssdMetaVal.Text = _sys.Ssd.TempC > 0
+                    ? string.Format("{0}% · {1}°C", _sys.Ssd.HealthPct, _sys.Ssd.TempC)
+                    : string.Format("{0}% OK", _sys.Ssd.HealthPct);
+
+                if (_sys.Ssd.HealthPct < 30) _ssdMetaVal.Foreground = BrushHex("#FB7185");
+                else if (_sys.Ssd.HealthPct < 70) _ssdMetaVal.Foreground = BrushHex("#FBBF24");
+                else _ssdMetaVal.Foreground = BrushHex("#34D399");
+
+                _ssdStrip.ToolTip = string.Format(
+                    CultureInfo.InvariantCulture,
+                    "NVMe SSD SMART ({0} drive)\nTotal Host Writes: {1} GB ({2:0.00} TB)\nTotal Host Reads: {3} GB ({4:0.00} TB)\nHealth: {5}% ({6}% wear) · Spare: {7}%\nTemp: {8}°C · Power On: {9} jam",
+                    _sys.Ssd.DriveCount,
+                    ConfigStore.FmtInt((long)Math.Round(_sys.Ssd.HostWritesGb)), _sys.Ssd.HostWritesTb,
+                    ConfigStore.FmtInt((long)Math.Round(_sys.Ssd.HostReadsGb)), _sys.Ssd.HostReadsTb,
+                    _sys.Ssd.HealthPct, _sys.Ssd.PercentUsed, _sys.Ssd.AvailSpare,
+                    _sys.Ssd.TempC, ConfigStore.FmtInt(_sys.Ssd.PowerOnHours)
+                );
+            }
+            else
+            {
+                _ssdWritesVal.Text = "N/A (Non-NVMe)";
+                _ssdMetaVal.Text = "--";
+                _ssdMetaVal.Foreground = BrushHex("#6E809F");
+                _ssdStrip.ToolTip = "SMART NVMe tidak terdeteksi pada drive ini";
             }
 
             _netDot.Fill = _sys.Online ? BrushHex("#34D399") : BrushHex("#FB7185");
@@ -1877,6 +1933,7 @@ namespace AGYPulse
             _chartHover.Foreground = new SolidColorBrush(pal.Accent1);
             _opacityLbl.Foreground = new SolidColorBrush(pal.Accent1);
             _activeHkBadge.Foreground = new SolidColorBrush(pal.Accent1);
+            if (_ssdWritesVal != null) _ssdWritesVal.Foreground = new SolidColorBrush(pal.Accent1);
 
             _hotkeyHintTxt.Foreground = new SolidColorBrush(pal.Accent1);
             _btnHotkeyHint.Background = new SolidColorBrush(Color.FromArgb(38, pal.Accent1.R, pal.Accent1.G, pal.Accent1.B));
@@ -2080,6 +2137,7 @@ namespace AGYPulse
                     { "active_model", _agy.ActiveModelLabel },
                     { "streak_days", _agy.StreakDays },
                     { "total_conversations", _agy.TotalConversationsDb },
+                    { "ssd_smart", _sys != null ? _sys.Ssd : null },
                     { "buckets", _agy.Buckets }
                 };
                 var ser = new System.Web.Script.Serialization.JavaScriptSerializer { MaxJsonLength = 8 * 1024 * 1024 };

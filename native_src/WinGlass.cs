@@ -28,6 +28,21 @@ namespace AGYPulse
         public double Percent;
     }
 
+    public class SsdSmartStat
+    {
+        public bool Available;
+        public double HostWritesGb;   // Binary GiB (matches CrystalDiskInfo "GB")
+        public double HostWritesTb;   // Binary TiB
+        public double HostReadsGb;
+        public double HostReadsTb;
+        public int TempC;
+        public int PercentUsed;
+        public int HealthPct;
+        public int AvailSpare;
+        public long PowerOnHours;
+        public int DriveCount;
+    }
+
     public class SystemSnapshot
     {
         public double CpuPercent;
@@ -38,6 +53,7 @@ namespace AGYPulse
         public int BatteryPercent;
         public bool Charging;
         public List<DiskStat> Disks = new List<DiskStat>();
+        public SsdSmartStat Ssd = new SsdSmartStat();
         public long UptimeSec;
         public bool Online;
         public bool AgyRunning;
@@ -235,6 +251,22 @@ namespace AGYPulse
             catch { }
         }
 
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        private static extern IntPtr CreateFileW(
+            string lpFileName, uint dwDesiredAccess, uint dwShareMode,
+            IntPtr lpSecurityAttributes, uint dwCreationDisposition,
+            uint dwFlagsAndAttributes, IntPtr hTemplateFile);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool DeviceIoControl(
+            IntPtr hDevice, uint dwIoControlCode,
+            byte[] lpInBuffer, uint nInBufferSize,
+            byte[] lpOutBuffer, uint nOutBufferSize,
+            out uint lpBytesReturned, IntPtr lpOverlapped);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool CloseHandle(IntPtr hObject);
+
         [DllImport("wininet.dll")]
         private static extern bool InternetGetConnectedState(out int lpdwFlags, int dwReserved);
 
@@ -422,8 +454,121 @@ namespace AGYPulse
         // Ultra-lightweight native System Monitor
         private static ulong _prevIdle, _prevKernel, _prevUser;
         private static bool _cpuPrimed;
+        private static SsdSmartStat _cachedSsd = new SsdSmartStat();
+        private static DateTime _lastSsdPollUtc = DateTime.MinValue;
 
-        public static SystemSnapshot CollectSystem()
+        private static bool TryReadNvmeHealth(int driveIndex, out double writesGb, out double readsGb, out int tempC, out int pctUsed, out int availSpare, out long powerOnHours)
+        {
+            writesGb = 0; readsGb = 0; tempC = 0; pctUsed = 0; availSpare = 100; powerOnHours = 0;
+            const uint FILE_SHARE_READ = 1;
+            const uint FILE_SHARE_WRITE = 2;
+            const uint OPEN_EXISTING = 3;
+            const uint IOCTL_STORAGE_QUERY_PROPERTY = 0x002D1400;
+            IntPtr INVALID = new IntPtr(-1);
+
+            IntPtr h = CreateFileW(@"\\.\PhysicalDrive" + driveIndex, 0, FILE_SHARE_READ | FILE_SHARE_WRITE, IntPtr.Zero, OPEN_EXISTING, 0, IntPtr.Zero);
+            if (h == IntPtr.Zero || h == INVALID) return false;
+
+            try
+            {
+                byte[] buf = new byte[560];
+                foreach (uint propId in new uint[] { 50u, 49u }) // StorageDeviceProtocolSpecificProperty, fallback Adapter
+                {
+                    Array.Clear(buf, 0, buf.Length);
+                    // STORAGE_PROPERTY_QUERY: PropertyId (0), QueryType=PropertyStandardQuery (4)
+                    Buffer.BlockCopy(BitConverter.GetBytes(propId), 0, buf, 0, 4);
+                    // STORAGE_PROTOCOL_SPECIFIC_DATA at offset 8:
+                    // ProtocolType=3 (NVMe), DataType=2 (NVMeDataTypeLogPage), RequestValue=2 (HealthInfo), SubValue=0, Offset=40, Length=512
+                    Buffer.BlockCopy(BitConverter.GetBytes(3u), 0, buf, 8, 4);
+                    Buffer.BlockCopy(BitConverter.GetBytes(2u), 0, buf, 12, 4);
+                    Buffer.BlockCopy(BitConverter.GetBytes(2u), 0, buf, 16, 4);
+                    Buffer.BlockCopy(BitConverter.GetBytes(0u), 0, buf, 20, 4);
+                    Buffer.BlockCopy(BitConverter.GetBytes(40u), 0, buf, 24, 4);
+                    Buffer.BlockCopy(BitConverter.GetBytes(512u), 0, buf, 28, 4);
+
+                    uint returned;
+                    if (DeviceIoControl(h, IOCTL_STORAGE_QUERY_PROPERTY, buf, (uint)buf.Length, buf, (uint)buf.Length, out returned, IntPtr.Zero) && returned >= 560)
+                    {
+                        const int off = 48; // STORAGE_PROTOCOL_DATA_DESCRIPTOR header (8) + SPECIFIC_DATA (40)
+                        ushort tempK = BitConverter.ToUInt16(buf, off + 1);
+                        tempC = tempK > 200 ? (tempK - 273) : 0;
+                        availSpare = buf[off + 3];
+                        pctUsed = buf[off + 5];
+
+                        ulong duReadLo = BitConverter.ToUInt64(buf, off + 32);
+                        ulong duReadHi = BitConverter.ToUInt64(buf, off + 40);
+                        ulong duWriteLo = BitConverter.ToUInt64(buf, off + 48);
+                        ulong duWriteHi = BitConverter.ToUInt64(buf, off + 56);
+                        ulong pohLo = BitConverter.ToUInt64(buf, off + 128);
+
+                        // 1 NVMe Data Unit = 1,000 * 512 bytes = 512,000 bytes
+                        double duRead = duReadLo + duReadHi * 18446744073709551616.0;
+                        double duWrite = duWriteLo + duWriteHi * 18446744073709551616.0;
+                        readsGb = (duRead * 512000.0) / 1073741824.0;
+                        writesGb = (duWrite * 512000.0) / 1073741824.0;
+                        powerOnHours = (long)Math.Min((ulong)long.MaxValue, pohLo);
+                        return true;
+                    }
+                }
+            }
+            catch { }
+            finally
+            {
+                CloseHandle(h);
+            }
+            return false;
+        }
+
+        private static SsdSmartStat CollectSsdSmart(bool force)
+        {
+            DateTime now = DateTime.UtcNow;
+            if (!force && (now - _lastSsdPollUtc).TotalSeconds < 25.0)
+                return _cachedSsd;
+
+            var stat = new SsdSmartStat();
+            double totalW = 0, totalR = 0;
+            int maxTemp = 0, worstUsed = 0, minSpare = 100;
+            long maxPoh = 0;
+            int found = 0;
+
+            for (int i = 0; i < 4; i++)
+            {
+                double wGb, rGb;
+                int tC, pUsed, aSpare;
+                long poh;
+                if (TryReadNvmeHealth(i, out wGb, out rGb, out tC, out pUsed, out aSpare, out poh))
+                {
+                    found++;
+                    totalW += wGb;
+                    totalR += rGb;
+                    if (tC > maxTemp) maxTemp = tC;
+                    if (pUsed > worstUsed) worstUsed = pUsed;
+                    if (aSpare < minSpare) minSpare = aSpare;
+                    if (poh > maxPoh) maxPoh = poh;
+                }
+            }
+
+            if (found > 0)
+            {
+                stat.Available = true;
+                stat.DriveCount = found;
+                stat.HostWritesGb = Math.Round(totalW, 1);
+                stat.HostWritesTb = Math.Round(totalW / 1024.0, 2);
+                stat.HostReadsGb = Math.Round(totalR, 1);
+                stat.HostReadsTb = Math.Round(totalR / 1024.0, 2);
+                stat.TempC = maxTemp;
+                stat.PercentUsed = worstUsed;
+                stat.HealthPct = Math.Max(0, Math.Min(100, 100 - worstUsed));
+                stat.AvailSpare = minSpare;
+                stat.PowerOnHours = maxPoh;
+            }
+
+            _cachedSsd = stat;
+            _lastSsdPollUtc = now;
+            return stat;
+        }
+
+        public static SystemSnapshot CollectSystem(bool forceSmart = false)
         {
             var snap = new SystemSnapshot();
 
@@ -496,6 +641,9 @@ namespace AGYPulse
                 }
             }
             catch { }
+
+            // NVMe SSD Total Host Writes & Health (no admin required!)
+            snap.Ssd = CollectSsdSmart(forceSmart);
 
             // Uptime & Internet
             snap.UptimeSec = (long)(GetTickCount64() / 1000UL);

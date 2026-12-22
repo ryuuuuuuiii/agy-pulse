@@ -5,8 +5,8 @@
 **Native Windows Glassmorphism Desktop Widget & Game-Bar Overlay untuk memantau penggunaan AI Google Antigravity (AGY) secara real-time.**
 
 ![Platform](https://img.shields.io/badge/Platform-Windows%2010%20%2F%2011-0ea5e9?style=flat-square&logo=windows)
-![Binary Size](https://img.shields.io/badge/Single%20EXE-~172%20KB-818cf8?style=flat-square)
-![Memory](https://img.shields.io/badge/RAM-~27%20MB%20(1%20Process)-34d399?style=flat-square)
+![Binary Size](https://img.shields.io/badge/Single%20EXE-~175%20KB-818cf8?style=flat-square)
+![Memory](https://img.shields.io/badge/RAM-~22%20MB%20(1%20Process)-34d399?style=flat-square)
 ![Dependencies](https://img.shields.io/badge/Dependencies-Zero%20Install-f59e0b?style=flat-square)
 ![License](https://img.shields.io/badge/License-MIT-64748b?style=flat-square)
 
@@ -39,7 +39,7 @@ Dibangun **100% native C# WPF + DirectX + Win32 DWM Acrylic** — tanpa Electron
 
 ### 2. Info Laptop & Quick Dock
 - Jam & tanggal lokal real-time + sapaan personal (nama panggilan bisa diubah di **Setelan**).
-- **System Vitals:** Baterai/Charging, **CPU %**, **RAM**, sisa storage drive lokal (otomatis mendeteksi drive di PC kamu + warna peringatan kalau sisa ruang menipis), status internet, dan uptime.
+- **System Vitals:** Baterai/Charging, **CPU %**, **RAM**, sisa storage drive lokal (otomatis mendeteksi drive di PC kamu + warna peringatan kalau sisa ruang menipis), **NVMe SSD Total Host Writes (GB/TB), Health %, & Suhu °C** *(dibaca langsung via Win32 SMART NVMe tanpa perlu Run as Administrator! — hover untuk lihat Total Host Reads & Power-On Hours)*, status internet, dan uptime.
 - **Tab `Aksi`:** 1-klik buka **Antigravity**, buka folder **Data AGY**, **Export laporan JSON** ke Desktop (`agy-usage-report.json`), `Deep Sync`, plus **Catatan Cepat Desktop** (auto-save).
 
 ### 3. Overlay Shortcut (`Win + G` Style) & Desktop Ergonomics
