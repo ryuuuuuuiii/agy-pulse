@@ -5,8 +5,8 @@
 **Native Windows Glassmorphism Desktop Widget & Game-Bar Overlay untuk memantau penggunaan AI Google Antigravity (AGY) secara real-time.**
 
 ![Platform](https://img.shields.io/badge/Platform-Windows%2010%20%2F%2011-0ea5e9?style=flat-square&logo=windows)
-![Binary Size](https://img.shields.io/badge/Single%20EXE-~175%20KB-818cf8?style=flat-square)
-![Memory](https://img.shields.io/badge/RAM-~22%20MB%20(1%20Process)-34d399?style=flat-square)
+![Binary Size](https://img.shields.io/badge/Single%20EXE-~191%20KB-818cf8?style=flat-square)
+![Memory](https://img.shields.io/badge/RAM-~25%20MB%20(1%20Process)-34d399?style=flat-square)
 ![Dependencies](https://img.shields.io/badge/Dependencies-Zero%20Install-f59e0b?style=flat-square)
 ![License](https://img.shields.io/badge/License-MIT-64748b?style=flat-square)
 
@@ -30,10 +30,10 @@ Dibangun **100% native C# WPF + DirectX + Win32 DWM Acrylic** — tanpa Electron
 
 ## Fitur Utama
 
-### 1. Live Google Antigravity (AGY) Telemetry
-- **4 Rentang Waktu Instan:** `5 Jam` *(rolling quota window + estimasi reset slot)*, `Hari Ini`, `7 Hari`, dan `Semua`.
-- **Breakdown Token Presisi:** Total token diproses, token aktif (`Input + Output`), **Cache Hit Efficiency Ring**, jumlah `Turns`, `Tool Calls`, dan **Coding Streak**.
-- **Grafik Aktivitas Interaktif:** Hover bar untuk melihat rincian token & jumlah turn per 30 menit / per jam / per hari.
+### 1. Live Google Antigravity (AGY) Telemetry — Token & Disk Writes
+- **Dual Mode `[Token | Tulis]` di 4 Rentang Waktu (`5J`, `Hari Ini`, `7H`, `Semua`):**
+  - **Mode `Token`:** Total token diproses, token aktif (`Input + Output`), **Cache Hit Efficiency Ring**, jumlah `Turns`, `Tool Calls`, **Coding Streak**, dan grafik aktivitas per 30 menit / per jam / harian.
+  - **Mode `Tulis` *(AGY Disk Writes)*:** Melacak seberapa banyak data yang ditulis proses **Antigravity + Language Server** secara real-time (`GetProcessIoCounters` OS-level) per `5J`, `Hari Ini`, `7H`, dan `Semua` lengkap dengan grafik per jam, jumlah **`File Edit`**, **`Write Ops`**, **`SSD +Δ`**, dan **SSD Health Ring** — tetap tercatat otomatis tiap 30 detik di background walau overlay sedang ditutup!
 - **Distribusi Model AI & Badge Model Aktif:** Otomatis mendeteksi model yang dipakai (`Gemini 4 Neon`, `Gemini 4 Carbon`, `Gemini 4 Hydrogen`, `Gemini Flash`, `Claude`, dll.).
 - **Tab `Sesi`:** Memantau sesi Antigravity terbaru lengkap dengan indikator **`LIVE`** saat agent sedang aktif berjalan.
 
@@ -114,9 +114,10 @@ agy-pulse/
 │   └── preview.png              # Screenshot tampilan HUD
 └── native_src/
     ├── Program.cs               # Entry point & single-instance mutex
-    ├── HudWindow.cs             # DirectX WPF Glassmorphism UI, grafik, & interaksi
+    ├── HudWindow.cs             # DirectX WPF Glassmorphism UI, grafik Token & Writes, & interaksi
     ├── AgyTelemetry.cs          # Parser incremental transcript.jsonl + winsqlite3.dll
-    ├── WinGlass.cs              # Win11 DWM Acrylic, RegisterHotKey, Auto-Start, & System Monitor
+    ├── WritesTracker.cs         # Pelacak AGY Process Disk Writes & NVMe SSD delta (persisten)
+    ├── WinGlass.cs              # Win11 DWM Acrylic, RegisterHotKey, NVMe SMART, & System Monitor
     └── ConfigStore.cs           # Konfigurasi lokal (data/config.json) & palet tema
 ```
 

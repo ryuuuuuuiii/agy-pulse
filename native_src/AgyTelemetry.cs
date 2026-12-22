@@ -38,6 +38,7 @@ namespace AGYPulse
         public int Turns;
         public int UserPrompts;
         public int ToolCalls;
+        public int FileEdits;
         public int Conversations;
         public List<ModelStat> Models = new List<ModelStat>();
         public List<SeriesPoint> Series = new List<SeriesPoint>();
@@ -88,6 +89,7 @@ namespace AGYPulse
             public long CacheTok;
             public long OutTok;
             public int Tools;
+            public int FileEdits;
             public string RawModel;
         }
 
@@ -102,7 +104,7 @@ namespace AGYPulse
             // Compact all-time rollup for old (>15 days) conversations so we never retain their event arrays in RAM
             public bool CompactedOld;
             public long OldInTok, OldCacheTok, OldOutTok;
-            public int OldTurns, OldUserPrompts, OldToolCalls;
+            public int OldTurns, OldUserPrompts, OldToolCalls, OldFileEdits;
             public Dictionary<string, Tuple<long, long, int, string>> OldModels;
             public HashSet<string> OldDays;
         }
@@ -246,6 +248,25 @@ namespace AGYPulse
             return count;
         }
 
+        private static int CountFileEdits(string line)
+        {
+            int idx = line.IndexOf("\"tool_calls\"", StringComparison.Ordinal);
+            if (idx < 0) return 0;
+            int open = line.IndexOf('[', idx);
+            if (open < 0) return 0;
+            int edits = 0;
+            foreach (var tok in new[] { "\"write_file\"", "\"edit_file\"", "\"write_to_file\"", "\"replace_file_content\"", "\"multi_replace_file_content\"" })
+            {
+                int pos = open;
+                while ((pos = line.IndexOf(tok, pos + 1, StringComparison.Ordinal)) >= 0)
+                {
+                    edits++;
+                    if (edits > 64) return edits;
+                }
+            }
+            return edits;
+        }
+
         private static long ParseIsoUnix(string iso)
         {
             if (string.IsNullOrEmpty(iso)) return 0;
@@ -294,6 +315,7 @@ namespace AGYPulse
                             CacheTok = ExtractLongField(line, "\"cache_read_tokens\""),
                             OutTok = ExtractLongField(line, "\"output_tokens\""),
                             Tools = CountToolCalls(line),
+                            FileEdits = CountFileEdits(line),
                             RawModel = rawM
                         });
                     }
@@ -315,6 +337,7 @@ namespace AGYPulse
                     cf.OldOutTok += ev.OutTok;
                     cf.OldTurns++;
                     cf.OldToolCalls += ev.Tools;
+                    cf.OldFileEdits += ev.FileEdits;
                     if (ev.Ts > 0)
                         cf.OldDays.Add(UnixEpoch.AddSeconds(ev.Ts).ToLocalTime().ToString("yyyy-MM-dd"));
                     string fam, pr, col;
@@ -425,7 +448,7 @@ namespace AGYPulse
         private class BucketAcc
         {
             public long InTok, CacheTok, OutTok, TotalTok, ActiveTok;
-            public int Turns, UserPrompts, ToolCalls;
+            public int Turns, UserPrompts, ToolCalls, FileEdits;
             public HashSet<string> Convos = new HashSet<string>();
             public Dictionary<string, ModelAcc> Models = new Dictionary<string, ModelAcc>();
         }
@@ -554,6 +577,7 @@ namespace AGYPulse
                         ball.Turns += cf.OldTurns;
                         ball.UserPrompts += cf.OldUserPrompts;
                         ball.ToolCalls += cf.OldToolCalls;
+                        ball.FileEdits += cf.OldFileEdits;
                         if (cf.OldTurns > 0) ball.Convos.Add(cid);
                         if (cf.OldDays != null)
                         {
@@ -613,6 +637,7 @@ namespace AGYPulse
                             b.ActiveTok += act;
                             b.Turns++;
                             b.ToolCalls += ev.Tools;
+                            b.FileEdits += ev.FileEdits;
                             b.Convos.Add(cid);
                             ModelAcc ma;
                             if (!b.Models.TryGetValue(fam, out ma)) { ma = new ModelAcc { Color = col }; b.Models[fam] = ma; }
@@ -738,6 +763,7 @@ namespace AGYPulse
                         Turns = a.Turns,
                         UserPrompts = a.UserPrompts,
                         ToolCalls = a.ToolCalls,
+                        FileEdits = a.FileEdits,
                         Conversations = a.Convos.Count,
                         Models = models,
                         Series = chartMap[kv.Key]

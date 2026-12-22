@@ -22,6 +22,7 @@ namespace AGYPulse
         public int RefreshSec { get; set; }
         public long DailyTokenGoal { get; set; }
         public string Timeframe { get; set; }
+        public string MetricMode { get; set; }
         public string ActiveTab { get; set; }
         public string QuickNote { get; set; }
         public string DisplayName { get; set; }
@@ -38,6 +39,7 @@ namespace AGYPulse
             RefreshSec = 4;
             DailyTokenGoal = 100000000L;
             Timeframe = "today";
+            MetricMode = "tokens";
             ActiveTab = "overview";
             QuickNote = "";
             string winUser = Environment.UserName;
@@ -161,6 +163,8 @@ namespace AGYPulse
                 cfg.RefreshSec = Math.Max(2, Math.Min(30, GetInt(dict, "refresh_sec", cfg.RefreshSec)));
                 cfg.DailyTokenGoal = Math.Max(1000000L, GetLong(dict, "daily_token_goal", cfg.DailyTokenGoal));
                 cfg.Timeframe = GetStr(dict, "timeframe", cfg.Timeframe);
+                cfg.MetricMode = GetStr(dict, "metric_mode", cfg.MetricMode);
+                if (cfg.MetricMode != "tokens" && cfg.MetricMode != "writes") cfg.MetricMode = "tokens";
                 cfg.ActiveTab = GetStr(dict, "active_tab", cfg.ActiveTab);
                 cfg.QuickNote = GetStr(dict, "quick_note", cfg.QuickNote);
                 cfg.DisplayName = GetStr(dict, "display_name", cfg.DisplayName);
@@ -190,6 +194,7 @@ namespace AGYPulse
                     { "refresh_sec", cfg.RefreshSec },
                     { "daily_token_goal", cfg.DailyTokenGoal },
                     { "timeframe", cfg.Timeframe },
+                    { "metric_mode", cfg.MetricMode ?? "tokens" },
                     { "active_tab", cfg.ActiveTab },
                     { "quick_note", cfg.QuickNote ?? "" },
                     { "display_name", cfg.DisplayName ?? Environment.UserName }
@@ -269,6 +274,22 @@ namespace AGYPulse
             if (v >= 100000L) return (v / 1e3).ToString("0", CultureInfo.InvariantCulture) + "K";
             if (v >= 1000L) return (v / 1e3).ToString("0.0", CultureInfo.InvariantCulture) + "K";
             return v.ToString(CultureInfo.InvariantCulture);
+        }
+
+        public static string FmtBytes(long bytes)
+        {
+            if (bytes < 0) bytes = 0;
+            const double KB = 1024.0;
+            const double MB = KB * 1024.0;
+            const double GB = MB * 1024.0;
+            const double TB = GB * 1024.0;
+            if (bytes >= TB) return (bytes / TB).ToString("0.00", CultureInfo.InvariantCulture) + " TB";
+            if (bytes >= GB * 100) return (bytes / GB).ToString("0.0", CultureInfo.InvariantCulture) + " GB";
+            if (bytes >= GB) return (bytes / GB).ToString("0.00", CultureInfo.InvariantCulture) + " GB";
+            if (bytes >= MB * 100) return (bytes / MB).ToString("0", CultureInfo.InvariantCulture) + " MB";
+            if (bytes >= MB) return (bytes / MB).ToString("0.1", CultureInfo.InvariantCulture) + " MB";
+            if (bytes >= KB) return (bytes / KB).ToString("0", CultureInfo.InvariantCulture) + " KB";
+            return bytes.ToString(CultureInfo.InvariantCulture) + " B";
         }
 
         public static string FmtInt(long v)

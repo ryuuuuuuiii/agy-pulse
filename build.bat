@@ -25,6 +25,7 @@ echo Compiling AGYPulse.exe from native_src...
   "%PROJ%\native_src\ConfigStore.cs" ^
   "%PROJ%\native_src\WinGlass.cs" ^
   "%PROJ%\native_src\AgyTelemetry.cs" ^
+  "%PROJ%\native_src\WritesTracker.cs" ^
   "%PROJ%\native_src\HudWindow.cs" ^
   "%PROJ%\native_src\Program.cs"
 
