@@ -1,0 +1,8 @@
+# Local runtime user config, personal sticky notes, and logs (never commit!)
+data/
+*.log
+*.tmp
+__pycache__/
+.vs/
+bin/
+obj/
