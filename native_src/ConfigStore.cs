@@ -164,7 +164,7 @@ namespace AGYPulse
                 cfg.DailyTokenGoal = Math.Max(1000000L, GetLong(dict, "daily_token_goal", cfg.DailyTokenGoal));
                 cfg.Timeframe = GetStr(dict, "timeframe", cfg.Timeframe);
                 cfg.MetricMode = GetStr(dict, "metric_mode", cfg.MetricMode);
-                if (cfg.MetricMode != "tokens" && cfg.MetricMode != "writes") cfg.MetricMode = "tokens";
+                if (cfg.MetricMode != "tokens" && cfg.MetricMode != "writes" && cfg.MetricMode != "reads") cfg.MetricMode = "tokens";
                 cfg.ActiveTab = GetStr(dict, "active_tab", cfg.ActiveTab);
                 cfg.QuickNote = GetStr(dict, "quick_note", cfg.QuickNote);
                 cfg.DisplayName = GetStr(dict, "display_name", cfg.DisplayName);

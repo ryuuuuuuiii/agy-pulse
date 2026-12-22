@@ -22,7 +22,7 @@ namespace AGYPulse
     public class HudWindow : Window
     {
         private const double WidgetWidth = 392.0;
-        private const double HeightFull = 732.0;
+        private const double HeightFull = 748.0;
         private const double HeightCompact = 166.0;
 
         private static readonly string[] DaysId = { "Min", "Sen", "Sel", "Rab", "Kam", "Jum", "Sab" };
@@ -126,6 +126,7 @@ namespace AGYPulse
         private Border _vCpuBar, _vRamBar, _vDiskCBar, _vDiskDBar;
         private Border _ssdStrip;
         private TextBlock _ssdWritesVal, _ssdMetaVal;
+        private TextBlock _ssdReadsVal, _ssdPohVal;
         private TextBlock _agyTodayWriteVal, _agyWriteActionLbl;
         private Ellipse _netDot;
         private TextBlock _netTxt, _uptimeTxt, _scanMsTxt;
@@ -884,15 +885,15 @@ namespace AGYPulse
                 HorizontalAlignment = HorizontalAlignment.Left
             };
             var tfSp = new StackPanel { Orientation = Orientation.Horizontal };
-            foreach (var item in new[] { Tuple.Create("5h", "5J"), Tuple.Create("today", "Hari Ini"), Tuple.Create("7d", "7H"), Tuple.Create("all", "Semua") })
+            foreach (var item in new[] { Tuple.Create("5h", "5J"), Tuple.Create("today", "Hari"), Tuple.Create("7d", "7H"), Tuple.Create("all", "All") })
             {
                 string key = item.Item1;
-                var tb = new TextBlock { Text = item.Item2, FontSize = 10, FontWeight = FontWeights.Medium, Foreground = BrushHex("#A8B7CF") };
+                var tb = new TextBlock { Text = item.Item2, FontSize = 9.8, FontWeight = FontWeights.Medium, Foreground = BrushHex("#A8B7CF") };
                 var b = new Border
                 {
                     Child = tb,
-                    CornerRadius = new CornerRadius(7),
-                    Padding = new Thickness(7, 3, 7, 3),
+                    CornerRadius = new CornerRadius(6.5),
+                    Padding = new Thickness(6.5, 3, 6.5, 3),
                     Cursor = Cursors.Hand,
                     Background = Brushes.Transparent
                 };
@@ -909,7 +910,7 @@ namespace AGYPulse
             tfWrap.Child = tfSp;
             topRow.Children.Add(tfWrap);
 
-            // Right group: [Token | Tulis] pill + refresh icon
+            // Right group: [Token | Tulis | Baca] pill + refresh icon
             var rightTools = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
             var metWrap = new Border
             {
@@ -921,15 +922,15 @@ namespace AGYPulse
                 BorderThickness = new Thickness(1)
             };
             var metSp = new StackPanel { Orientation = Orientation.Horizontal };
-            foreach (var mi in new[] { Tuple.Create("tokens", "Token"), Tuple.Create("writes", "Tulis") })
+            foreach (var mi in new[] { Tuple.Create("tokens", "Token"), Tuple.Create("writes", "Tulis"), Tuple.Create("reads", "Baca") })
             {
                 string mKey = mi.Item1;
-                var tb = new TextBlock { Text = mi.Item2, FontSize = 10, FontWeight = FontWeights.SemiBold, Foreground = BrushHex("#A8B7CF") };
+                var tb = new TextBlock { Text = mi.Item2, FontSize = 9.8, FontWeight = FontWeights.SemiBold, Foreground = BrushHex("#A8B7CF") };
                 var b = new Border
                 {
                     Child = tb,
                     CornerRadius = new CornerRadius(6),
-                    Padding = new Thickness(7, 3, 7, 3),
+                    Padding = new Thickness(6.5, 3, 6.5, 3),
                     Cursor = Cursors.Hand,
                     Background = Brushes.Transparent
                 };
@@ -1142,22 +1143,33 @@ namespace AGYPulse
             var vc3 = MakeVitalCell(_vDisk1Lbl, _vDiskDVal, _vDiskDBar); Grid.SetRow(vc3, 2); Grid.SetColumn(vc3, 2); vg.Children.Add(vc3);
             vSp.Children.Add(vg);
 
-            // NVMe SSD Total Host Writes + Today's AGY Disk Writes Strip (clickable to open Writes Chart!)
+            // NVMe SSD Total Host Writes + Host Reads + Today's AGY W/R Strip (clickable to cycle Token/Tulis/Baca!)
             var ssdStack = new StackPanel();
-            var ssdRow = new Grid();
-            var ssdLeft = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-            ssdLeft.Children.Add(new TextBlock { Text = "Host Writes", FontSize = 10, Foreground = BrushHex("#A8B7CF"), Margin = new Thickness(0, 0, 7, 0), VerticalAlignment = VerticalAlignment.Center });
-            _ssdWritesVal = new TextBlock { Text = "--", FontFamily = FontMono, FontSize = 10.5, FontWeight = FontWeights.SemiBold, Foreground = BrushHex("#38BDF8"), VerticalAlignment = VerticalAlignment.Center };
-            ssdLeft.Children.Add(_ssdWritesVal);
-            _ssdMetaVal = new TextBlock { Text = "--", FontFamily = FontMono, FontSize = 9.8, Foreground = BrushHex("#34D399"), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
-            ssdRow.Children.Add(ssdLeft);
-            ssdRow.Children.Add(_ssdMetaVal);
-            ssdStack.Children.Add(ssdRow);
+
+            var ssdWRow = new Grid();
+            var ssdWLeft = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            ssdWLeft.Children.Add(new TextBlock { Text = "Host Writes", FontSize = 9.8, Foreground = BrushHex("#A8B7CF"), Width = 66, VerticalAlignment = VerticalAlignment.Center });
+            _ssdWritesVal = new TextBlock { Text = "--", FontFamily = FontMono, FontSize = 10, FontWeight = FontWeights.SemiBold, Foreground = BrushHex("#38BDF8"), VerticalAlignment = VerticalAlignment.Center };
+            ssdWLeft.Children.Add(_ssdWritesVal);
+            _ssdMetaVal = new TextBlock { Text = "--", FontFamily = FontMono, FontSize = 9.5, Foreground = BrushHex("#34D399"), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
+            ssdWRow.Children.Add(ssdWLeft);
+            ssdWRow.Children.Add(_ssdMetaVal);
+            ssdStack.Children.Add(ssdWRow);
+
+            var ssdRRow = new Grid { Margin = new Thickness(0, 3, 0, 0) };
+            var ssdRLeft = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            ssdRLeft.Children.Add(new TextBlock { Text = "Host Reads", FontSize = 9.8, Foreground = BrushHex("#A8B7CF"), Width = 66, VerticalAlignment = VerticalAlignment.Center });
+            _ssdReadsVal = new TextBlock { Text = "--", FontFamily = FontMono, FontSize = 10, FontWeight = FontWeights.SemiBold, Foreground = BrushHex("#A78BFA"), VerticalAlignment = VerticalAlignment.Center };
+            ssdRLeft.Children.Add(_ssdReadsVal);
+            _ssdPohVal = new TextBlock { Text = "--", FontFamily = FontMono, FontSize = 9.5, Foreground = BrushHex("#6E809F"), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
+            ssdRRow.Children.Add(ssdRLeft);
+            ssdRRow.Children.Add(_ssdPohVal);
+            ssdStack.Children.Add(ssdRRow);
 
             var agyWRow = new Grid { Margin = new Thickness(0, 4, 0, 0) };
             var agyWLeft = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-            agyWLeft.Children.Add(new TextBlock { Text = "AGY Tulis Hari Ini", FontSize = 9.5, Foreground = BrushHex("#6E809F"), Margin = new Thickness(0, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center });
-            _agyTodayWriteVal = new TextBlock { Text = "--", FontFamily = FontMono, FontSize = 10, FontWeight = FontWeights.SemiBold, Foreground = BrushHex("#F1F5F9"), VerticalAlignment = VerticalAlignment.Center };
+            agyWLeft.Children.Add(new TextBlock { Text = "AGY Hari Ini", FontSize = 9.5, Foreground = BrushHex("#6E809F"), Width = 66, VerticalAlignment = VerticalAlignment.Center });
+            _agyTodayWriteVal = new TextBlock { Text = "--", FontFamily = FontMono, FontSize = 9.8, FontWeight = FontWeights.SemiBold, Foreground = BrushHex("#F1F5F9"), VerticalAlignment = VerticalAlignment.Center };
             agyWLeft.Children.Add(_agyTodayWriteVal);
             _agyWriteActionLbl = new TextBlock { Text = "Grafik ›", FontSize = 9.5, FontWeight = FontWeights.SemiBold, Foreground = BrushHex("#38BDF8"), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
             agyWRow.Children.Add(agyWLeft);
@@ -1174,11 +1186,11 @@ namespace AGYPulse
                 BorderBrush = new SolidColorBrush(Color.FromArgb(24, 255, 255, 255)),
                 BorderThickness = new Thickness(1),
                 Cursor = Cursors.Hand,
-                ToolTip = "Klik untuk buka grafik AGY Disk Writes"
+                ToolTip = "Klik untuk ganti grafik Token / Tulis / Baca"
             };
             _ssdStrip.MouseLeftButtonUp += (s, e) =>
             {
-                _cfg.MetricMode = _cfg.MetricMode == "writes" ? "tokens" : "writes";
+                _cfg.MetricMode = _cfg.MetricMode == "tokens" ? "writes" : (_cfg.MetricMode == "writes" ? "reads" : "tokens");
                 ConfigStore.Save(_cfg);
                 UpdateTimeframeVisuals();
                 RenderAgy();
@@ -1686,10 +1698,16 @@ namespace AGYPulse
                 string wStr = _sys.Ssd.HostWritesGb >= 1024.0
                     ? string.Format(CultureInfo.InvariantCulture, "{0} GB ({1:0.00} TB)", ConfigStore.FmtInt((long)Math.Round(_sys.Ssd.HostWritesGb)), _sys.Ssd.HostWritesTb)
                     : string.Format(CultureInfo.InvariantCulture, "{0:0.0} GB", _sys.Ssd.HostWritesGb);
+                string rStr = _sys.Ssd.HostReadsGb >= 1024.0
+                    ? string.Format(CultureInfo.InvariantCulture, "{0} GB ({1:0.00} TB)", ConfigStore.FmtInt((long)Math.Round(_sys.Ssd.HostReadsGb)), _sys.Ssd.HostReadsTb)
+                    : string.Format(CultureInfo.InvariantCulture, "{0:0.0} GB", _sys.Ssd.HostReadsGb);
+
                 _ssdWritesVal.Text = wStr;
+                _ssdReadsVal.Text = rStr;
                 _ssdMetaVal.Text = _sys.Ssd.TempC > 0
                     ? string.Format("{0}% · {1}°C", _sys.Ssd.HealthPct, _sys.Ssd.TempC)
                     : string.Format("{0}% OK", _sys.Ssd.HealthPct);
+                _ssdPohVal.Text = ConfigStore.FmtInt(_sys.Ssd.PowerOnHours) + " jam";
 
                 if (_sys.Ssd.HealthPct < 30) _ssdMetaVal.Foreground = BrushHex("#FB7185");
                 else if (_sys.Ssd.HealthPct < 70) _ssdMetaVal.Foreground = BrushHex("#FBBF24");
@@ -1697,7 +1715,7 @@ namespace AGYPulse
 
                 _ssdStrip.ToolTip = string.Format(
                     CultureInfo.InvariantCulture,
-                    "NVMe SSD SMART ({0} drive)\nTotal Host Writes: {1} GB ({2:0.00} TB)\nTotal Host Reads: {3} GB ({4:0.00} TB)\nHealth: {5}% ({6}% wear) · Spare: {7}%\nTemp: {8}°C · Power On: {9} jam",
+                    "NVMe SSD SMART ({0} drive) — Klik untuk ganti grafik Token/Tulis/Baca\nTotal Host Writes: {1} GB ({2:0.00} TB)\nTotal Host Reads: {3} GB ({4:0.00} TB)\nHealth: {5}% ({6}% wear) · Spare: {7}%\nTemp: {8}°C · Power On: {9} jam",
                     _sys.Ssd.DriveCount,
                     ConfigStore.FmtInt((long)Math.Round(_sys.Ssd.HostWritesGb)), _sys.Ssd.HostWritesTb,
                     ConfigStore.FmtInt((long)Math.Round(_sys.Ssd.HostReadsGb)), _sys.Ssd.HostReadsTb,
@@ -1708,7 +1726,9 @@ namespace AGYPulse
             else
             {
                 _ssdWritesVal.Text = "N/A (Non-NVMe)";
+                _ssdReadsVal.Text = "N/A";
                 _ssdMetaVal.Text = "--";
+                _ssdPohVal.Text = "--";
                 _ssdMetaVal.Foreground = BrushHex("#6E809F");
                 _ssdStrip.ToolTip = "SMART NVMe tidak terdeteksi pada drive ini";
             }
@@ -1760,55 +1780,65 @@ namespace AGYPulse
             if (_agy.Buckets.TryGetValue("today", out bToday)) _compactTodayTxt.Text = ConfigStore.FmtTokens(bToday.TotalTokens);
             if (_agy.Buckets.TryGetValue("5h", out b5h)) _compact5hTxt.Text = ConfigStore.FmtTokens(b5h.TotalTokens);
 
-            // Update AGY Today Disk Writes line on Vitals SSD Strip
+            // Update AGY Today Disk Writes & Reads line on Vitals SSD Strip
             if (_writes != null)
             {
                 WriteBucket wtToday;
-                long todayAgyB = _writes.Buckets.TryGetValue("today", out wtToday) ? wtToday.AgyBytes : 0L;
-                _agyTodayWriteVal.Text = ConfigStore.FmtBytes(todayAgyB) + " · sesi " + ConfigStore.FmtBytes(_writes.LiveSessionAgyBytes);
-                _agyWriteActionLbl.Text = _cfg.MetricMode == "writes" ? "‹ Token" : "Grafik ›";
+                bool hasToday = _writes.Buckets.TryGetValue("today", out wtToday);
+                long todayW = hasToday ? wtToday.AgyBytes : 0L;
+                long todayR = hasToday ? wtToday.AgyReadBytes : 0L;
+                _agyTodayWriteVal.Text = "W " + ConfigStore.FmtBytes(todayW) + " · R " + ConfigStore.FmtBytes(todayR);
+                _agyWriteActionLbl.Text = _cfg.MetricMode == "tokens" ? "Tulis ›"
+                                        : (_cfg.MetricMode == "writes" ? "Baca ›" : "Token ›");
             }
 
             string tf = _cfg.Timeframe ?? "today";
             if (!_agy.Buckets.TryGetValue(tf, out bucket)) bucket = bToday;
             if (bucket == null) return;
 
-            if (_cfg.MetricMode == "writes" && _writes != null)
+            if ((_cfg.MetricMode == "writes" || _cfg.MetricMode == "reads") && _writes != null)
             {
+                bool isRead = _cfg.MetricMode == "reads";
                 WriteBucket wb;
                 if (!_writes.Buckets.TryGetValue(tf, out wb)) wb = new WriteBucket();
 
-                _usageCaption.Text = tf == "5h" ? "AGY DISK WRITES · 5 JAM BERJALAN"
-                                   : (tf == "today" ? "AGY DISK WRITES · HARI INI"
-                                   : (tf == "7d" ? "AGY DISK WRITES · 7 HARI" : "AGY DISK WRITES · TERCATAT"));
-                _heroTokensTxt.Text = ConfigStore.FmtBytes(wb.AgyBytes);
-                _heroActiveTxt.Text = ConfigStore.FmtBytes(_writes.LiveSessionAgyBytes) + " sesi";
+                long mainBytes = isRead ? wb.AgyReadBytes : wb.AgyBytes;
+                long ssdDelta = isRead ? wb.SsdReadBytes : wb.SsdBytes;
+                long ops = isRead ? wb.AgyReadOps : wb.AgyOps;
+                long liveSes = isRead ? _writes.LiveSessionAgyReadBytes : _writes.LiveSessionAgyBytes;
+
+                string kindCap = isRead ? "AGY DISK READS" : "AGY DISK WRITES";
+                _usageCaption.Text = tf == "5h" ? (kindCap + " · 5 JAM BERJALAN")
+                                   : (tf == "today" ? (kindCap + " · HARI INI")
+                                   : (tf == "7d" ? (kindCap + " · 7 HARI") : (kindCap + " · TERCATAT")));
+                _heroTokensTxt.Text = ConfigStore.FmtBytes(mainBytes);
+                _heroActiveTxt.Text = ConfigStore.FmtBytes(liveSes) + " sesi";
 
                 double goalBytes = tf == "5h" ? (4.0 * 1073741824.0)
                                  : (tf == "today" ? (10.0 * 1073741824.0)
-                                 : (tf == "7d" ? (70.0 * 1073741824.0) : Math.Max(1.0, wb.AgyBytes)));
-                double wPct = Math.Min(1.0, wb.AgyBytes / goalBytes);
-                string wMeta = wb.SsdBytes > 0
-                    ? ("SSD +" + ConfigStore.FmtBytes(wb.SsdBytes))
+                                 : (tf == "7d" ? (70.0 * 1073741824.0) : Math.Max(1.0, mainBytes)));
+                double wPct = Math.Min(1.0, mainBytes / goalBytes);
+                string wMeta = ssdDelta > 0
+                    ? ("SSD +" + ConfigStore.FmtBytes(ssdDelta))
                     : (_writes.LiveAgyProcCount + " proses AGY");
-                SetBarRatio(_goalBarFill, wb.AgyBytes > 0 ? Math.Max(0.05, wPct) : 0.0, 155.0);
+                SetBarRatio(_goalBarFill, mainBytes > 0 ? Math.Max(0.05, wPct) : 0.0, 155.0);
                 _goalMetaTxt.Text = wMeta;
 
-                // Ring shows SSD Health % in Writes Mode!
+                // Ring shows SSD Health % in Disk I/O Mode
                 double ssdHealth = (_sys != null && _sys.Ssd != null && _sys.Ssd.Available) ? _sys.Ssd.HealthPct : 0.0;
                 _ringSubLbl.Text = "SSD OK";
                 UpdateCacheRing(ssdHealth);
 
-                _lblMicro0.Text = "AGY IO";
+                _lblMicro0.Text = isRead ? "AGY Read" : "AGY Write";
                 _lblMicro1.Text = "SSD +Δ";
-                _lblMicro2.Text = "File Edit";
-                _lblMicro3.Text = "Write Ops";
-                _statInput.Text = ConfigStore.FmtBytes(wb.AgyBytes);
-                _statOutput.Text = wb.SsdBytes > 0 ? ("+" + ConfigStore.FmtBytes(wb.SsdBytes)) : "0 B";
-                _statTurns.Text = ConfigStore.FmtInt(bucket.FileEdits);
-                _statTools.Text = ConfigStore.FmtTokens(wb.AgyOps);
+                _lblMicro2.Text = isRead ? "File Baca" : "File Edit";
+                _lblMicro3.Text = isRead ? "Read Ops" : "Write Ops";
+                _statInput.Text = ConfigStore.FmtBytes(mainBytes);
+                _statOutput.Text = ssdDelta > 0 ? ("+" + ConfigStore.FmtBytes(ssdDelta)) : "0 B";
+                _statTurns.Text = ConfigStore.FmtInt(isRead ? bucket.FileReads : bucket.FileEdits);
+                _statTools.Text = ConfigStore.FmtTokens(ops);
 
-                RenderWritesChart(wb.Series, tf, pal);
+                RenderIoChart(wb.Series, tf, pal, isRead);
             }
             else
             {
@@ -1956,26 +1986,31 @@ namespace AGYPulse
             }
         }
 
-        private void RenderWritesChart(List<WriteSeriesPoint> series, string tf, ThemePalette pal)
+        private void RenderIoChart(List<WriteSeriesPoint> series, string tf, ThemePalette pal, bool isRead)
         {
-            _chartTitle.Text = tf == "5h" ? "Tulis AGY 5 Jam (per 30m)"
-                             : (tf == "today" ? "Tulis AGY Hari Ini (00–23)"
-                             : (tf == "7d" ? "Tren Tulis 7 Hari" : "Tren Tulis 14 Hari"));
+            string verb = isRead ? "Baca" : "Tulis";
+            _chartTitle.Text = tf == "5h" ? (verb + " AGY 5 Jam (per 30m)")
+                             : (tf == "today" ? (verb + " AGY Hari Ini (00–23)")
+                             : (tf == "7d" ? ("Tren " + verb + " 7 Hari") : ("Tren " + verb + " 14 Hari")));
             _chartHover.Text = "Arahkan ke grafik";
             _chartGrid.Children.Clear();
             _chartGrid.ColumnDefinitions.Clear();
             if (series == null || series.Count == 0) return;
 
-            long maxB = Math.Max(1L, series.Max(x => x.AgyBytes));
+            long maxB = Math.Max(1L, series.Max(x => isRead ? x.AgyReadBytes : x.AgyBytes));
             int showEvery = series.Count > 16 ? 4 : (series.Count > 10 ? 3 : 1);
-            var barBrush = new LinearGradientBrush(pal.Accent3, pal.Accent1, 90);
+            var barBrush = isRead
+                ? new LinearGradientBrush(pal.Accent2, pal.Accent1, 90)
+                : new LinearGradientBrush(pal.Accent3, pal.Accent1, 90);
             var emptyBrush = new SolidColorBrush(Color.FromArgb(30, 255, 255, 255));
 
             for (int i = 0; i < series.Count; i++)
             {
                 _chartGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
                 var pt = series[i];
-                double h = pt.AgyBytes > 0 ? Math.Max(5.0, ((double)pt.AgyBytes / maxB) * 38.0) : 3.0;
+                long val = isRead ? pt.AgyReadBytes : pt.AgyBytes;
+                long ssdVal = isRead ? pt.SsdReadBytes : pt.SsdBytes;
+                double h = val > 0 ? Math.Max(5.0, ((double)val / maxB) * 38.0) : 3.0;
 
                 var col = new Grid { Background = Brushes.Transparent, Cursor = Cursors.Hand };
                 col.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
@@ -1988,8 +2023,8 @@ namespace AGYPulse
                     Margin = new Thickness(1.5, 0, 1.5, 3),
                     VerticalAlignment = VerticalAlignment.Bottom,
                     CornerRadius = new CornerRadius(3.5, 3.5, 1.5, 1.5),
-                    Background = pt.AgyBytes > 0 ? (Brush)barBrush : emptyBrush,
-                    Opacity = pt.AgyBytes > 0 ? 0.84 : 0.6
+                    Background = val > 0 ? (Brush)barBrush : emptyBrush,
+                    Opacity = val > 0 ? 0.84 : 0.6
                 };
                 Grid.SetRow(bar, 0);
                 col.Children.Add(bar);
@@ -2007,16 +2042,18 @@ namespace AGYPulse
                 col.Children.Add(lbl);
 
                 var capturedPt = pt;
+                long capVal = val;
+                long capSsd = ssdVal;
                 col.MouseEnter += (s, e) =>
                 {
                     bar.Opacity = 1.0;
                     string tag = string.IsNullOrEmpty(capturedPt.DateText) ? capturedPt.Label : (capturedPt.Label + " (" + capturedPt.DateText + ")");
-                    string ssdPart = capturedPt.SsdBytes > 0 ? (" · SSD +" + ConfigStore.FmtBytes(capturedPt.SsdBytes)) : "";
-                    _chartHover.Text = tag + " · " + ConfigStore.FmtBytes(capturedPt.AgyBytes) + ssdPart;
+                    string ssdPart = capSsd > 0 ? (" · SSD +" + ConfigStore.FmtBytes(capSsd)) : "";
+                    _chartHover.Text = tag + " · " + ConfigStore.FmtBytes(capVal) + ssdPart;
                 };
                 col.MouseLeave += (s, e) =>
                 {
-                    bar.Opacity = capturedPt.AgyBytes > 0 ? 0.84 : 0.6;
+                    bar.Opacity = capVal > 0 ? 0.84 : 0.6;
                     _chartHover.Text = "Arahkan ke grafik";
                 };
 
@@ -2145,6 +2182,7 @@ namespace AGYPulse
             _opacityLbl.Foreground = new SolidColorBrush(pal.Accent1);
             _activeHkBadge.Foreground = new SolidColorBrush(pal.Accent1);
             if (_ssdWritesVal != null) _ssdWritesVal.Foreground = new SolidColorBrush(pal.Accent1);
+            if (_ssdReadsVal != null) _ssdReadsVal.Foreground = new SolidColorBrush(pal.Accent2);
             if (_agyWriteActionLbl != null) _agyWriteActionLbl.Foreground = new SolidColorBrush(pal.Accent1);
 
             _hotkeyHintTxt.Foreground = new SolidColorBrush(pal.Accent1);

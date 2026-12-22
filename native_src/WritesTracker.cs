@@ -17,6 +17,9 @@ namespace AGYPulse
         public long AgyBytes;
         public long SsdBytes;
         public long AgyOps;
+        public long AgyReadBytes;
+        public long SsdReadBytes;
+        public long AgyReadOps;
     }
 
     public class WriteBucket
@@ -24,6 +27,9 @@ namespace AGYPulse
         public long AgyBytes;
         public long SsdBytes;
         public long AgyOps;
+        public long AgyReadBytes;
+        public long SsdReadBytes;
+        public long AgyReadOps;
         public List<WriteSeriesPoint> Series = new List<WriteSeriesPoint>();
     }
 
@@ -31,6 +37,8 @@ namespace AGYPulse
     {
         public long LiveSessionAgyBytes;
         public long LiveSessionAgyOps;
+        public long LiveSessionAgyReadBytes;
+        public long LiveSessionAgyReadOps;
         public int LiveAgyProcCount;
         public Dictionary<string, WriteBucket> Buckets = new Dictionary<string, WriteBucket>();
     }
@@ -47,12 +55,18 @@ namespace AGYPulse
             public long AgyBytes;
             public long AgyOps;
             public long SsdBytes;
+            public long AgyReadBytes;
+            public long AgyReadOps;
+            public long SsdReadBytes;
         }
 
         private class ProcWater
         {
             public long WriteBytes;
             public long WriteOps;
+            public long ReadBytes;
+            public long ReadOps;
+            public bool ReadSeeded;
             public long LastSeenUnix;
         }
 
@@ -95,7 +109,11 @@ namespace AGYPulse
         private long _allTimeBaseAgyBytes;
         private long _allTimeBaseAgyOps;
         private long _allTimeBaseSsdBytes;
+        private long _allTimeBaseAgyReadBytes;
+        private long _allTimeBaseAgyReadOps;
+        private long _allTimeBaseSsdReadBytes;
         private double _lastSsdHostWritesGb = -1.0;
+        private double _lastSsdHostReadsGb = -1.0;
         private DateTime _lastSaveUtc = DateTime.MinValue;
         private bool _dirty;
 
@@ -116,7 +134,11 @@ namespace AGYPulse
                 _allTimeBaseAgyBytes = ReadLong(root, "base_agy_bytes");
                 _allTimeBaseAgyOps = ReadLong(root, "base_agy_ops");
                 _allTimeBaseSsdBytes = ReadLong(root, "base_ssd_bytes");
+                _allTimeBaseAgyReadBytes = ReadLong(root, "base_agy_read_bytes");
+                _allTimeBaseAgyReadOps = ReadLong(root, "base_agy_read_ops");
+                _allTimeBaseSsdReadBytes = ReadLong(root, "base_ssd_read_bytes");
                 _lastSsdHostWritesGb = ReadDouble(root, "last_ssd_gb", -1.0);
+                _lastSsdHostReadsGb = ReadDouble(root, "last_ssd_read_gb", -1.0);
 
                 object sObj;
                 if (root.TryGetValue("slots", out sObj) && sObj is Dictionary<string, object>)
@@ -131,7 +153,10 @@ namespace AGYPulse
                         {
                             AgyBytes = ReadLong(sd, "a"),
                             AgyOps = ReadLong(sd, "o"),
-                            SsdBytes = ReadLong(sd, "s")
+                            SsdBytes = ReadLong(sd, "s"),
+                            AgyReadBytes = ReadLong(sd, "ar"),
+                            AgyReadOps = ReadLong(sd, "ro"),
+                            SsdReadBytes = ReadLong(sd, "sr")
                         };
                     }
                 }
@@ -143,10 +168,14 @@ namespace AGYPulse
                     {
                         var pd = kv.Value as Dictionary<string, object>;
                         if (pd == null) continue;
+                        bool hasRead = pd.ContainsKey("rb");
                         _knownProcs[kv.Key] = new ProcWater
                         {
                             WriteBytes = ReadLong(pd, "b"),
                             WriteOps = ReadLong(pd, "o"),
+                            ReadBytes = ReadLong(pd, "rb"),
+                            ReadOps = ReadLong(pd, "ro"),
+                            ReadSeeded = hasRead,
                             LastSeenUnix = ReadLong(pd, "t")
                         };
                     }
@@ -170,7 +199,10 @@ namespace AGYPulse
                     {
                         { "a", kv.Value.AgyBytes },
                         { "o", kv.Value.AgyOps },
-                        { "s", kv.Value.SsdBytes }
+                        { "s", kv.Value.SsdBytes },
+                        { "ar", kv.Value.AgyReadBytes },
+                        { "ro", kv.Value.AgyReadOps },
+                        { "sr", kv.Value.SsdReadBytes }
                     };
                 }
                 var procsOut = new Dictionary<string, object>();
@@ -180,6 +212,8 @@ namespace AGYPulse
                     {
                         { "b", kv.Value.WriteBytes },
                         { "o", kv.Value.WriteOps },
+                        { "rb", kv.Value.ReadBytes },
+                        { "ro", kv.Value.ReadOps },
                         { "t", kv.Value.LastSeenUnix }
                     };
                 }
@@ -188,7 +222,11 @@ namespace AGYPulse
                     { "base_agy_bytes", _allTimeBaseAgyBytes },
                     { "base_agy_ops", _allTimeBaseAgyOps },
                     { "base_ssd_bytes", _allTimeBaseSsdBytes },
+                    { "base_agy_read_bytes", _allTimeBaseAgyReadBytes },
+                    { "base_agy_read_ops", _allTimeBaseAgyReadOps },
+                    { "base_ssd_read_bytes", _allTimeBaseSsdReadBytes },
                     { "last_ssd_gb", Math.Round(_lastSsdHostWritesGb, 3) },
+                    { "last_ssd_read_gb", Math.Round(_lastSsdHostReadsGb, 3) },
                     { "slots", slotsOut },
                     { "procs", procsOut }
                 };
@@ -213,26 +251,28 @@ namespace AGYPulse
             return rec;
         }
 
-        private void CreditAgySpan(long startUnix, long endUnix, long bytes, long ops)
+        private void CreditSpan(long startUnix, long endUnix, long wBytes, long wOps, long rBytes, long rOps)
         {
-            if (bytes <= 0 && ops <= 0) return;
+            if (wBytes <= 0 && wOps <= 0 && rBytes <= 0 && rOps <= 0) return;
             long endSlot = endUnix / 1800L;
             long startSlot = startUnix > 0 ? (startUnix / 1800L) : endSlot;
             if (startSlot > endSlot) startSlot = endSlot;
-            // Cap proportional backfill for already-running processes to max 48 slots (24 hours)
             if (endSlot - startSlot > 47) startSlot = endSlot - 47;
 
             long count = (endSlot - startSlot) + 1;
-            long perB = bytes / count;
-            long remB = bytes % count;
-            long perO = ops / count;
-            long remO = ops % count;
+            long perWb = wBytes / count, remWb = wBytes % count;
+            long perWo = wOps / count, remWo = wOps % count;
+            long perRb = rBytes / count, remRb = rBytes % count;
+            long perRo = rOps / count, remRo = rOps % count;
 
             for (long s = startSlot; s <= endSlot; s++)
             {
                 var r = GetOrCreateSlot(s);
-                r.AgyBytes += perB + (s == endSlot ? remB : 0);
-                r.AgyOps += perO + (s == endSlot ? remO : 0);
+                bool last = (s == endSlot);
+                r.AgyBytes += perWb + (last ? remWb : 0);
+                r.AgyOps += perWo + (last ? remWo : 0);
+                r.AgyReadBytes += perRb + (last ? remRb : 0);
+                r.AgyReadOps += perRo + (last ? remRo : 0);
             }
             _dirty = true;
         }
@@ -252,11 +292,11 @@ namespace AGYPulse
                 long nowUnix = (long)(nowUtc - UnixEpoch).TotalSeconds;
                 long curSlotId = nowUnix / 1800L;
 
-                long liveBytes = 0;
-                long liveOps = 0;
+                long liveWBytes = 0, liveWOps = 0;
+                long liveRBytes = 0, liveROps = 0;
                 int liveProcs = 0;
 
-                // 1. Sample OS-level WriteTransferCount of all running Antigravity & Language Server processes
+                // 1. Sample OS-level WriteTransferCount + ReadTransferCount of all Antigravity & Language Server processes
                 try
                 {
                     var allProcs = Process.GetProcesses();
@@ -288,35 +328,60 @@ namespace AGYPulse
 
                                 long wBytes = (long)Math.Min((ulong)long.MaxValue, io.WriteTransferCount);
                                 long wOps = (long)Math.Min((ulong)long.MaxValue, io.WriteOperationCount);
-                                liveBytes += wBytes;
-                                liveOps += wOps;
+                                long rBytes = (long)Math.Min((ulong)long.MaxValue, io.ReadTransferCount);
+                                long rOps = (long)Math.Min((ulong)long.MaxValue, io.ReadOperationCount);
+                                liveWBytes += wBytes; liveWOps += wOps;
+                                liveRBytes += rBytes; liveROps += rOps;
                                 liveProcs++;
 
                                 string key = p.Id.ToString(CultureInfo.InvariantCulture) + "_" + startTicks.ToString(CultureInfo.InvariantCulture);
                                 ProcWater prev;
                                 if (_knownProcs.TryGetValue(key, out prev))
                                 {
-                                    long dBytes = wBytes - prev.WriteBytes;
-                                    long dOps = wOps - prev.WriteOps;
-                                    if (dBytes > 0 || dOps > 0)
+                                    long dWb = wBytes - prev.WriteBytes;
+                                    long dWo = wOps - prev.WriteOps;
+                                    if (dWb > 0 || dWo > 0)
                                     {
                                         var r = GetOrCreateSlot(curSlotId);
-                                        if (dBytes > 0) r.AgyBytes += dBytes;
-                                        if (dOps > 0) r.AgyOps += dOps;
+                                        if (dWb > 0) r.AgyBytes += dWb;
+                                        if (dWo > 0) r.AgyOps += dWo;
                                         _dirty = true;
+                                    }
+                                    if (!prev.ReadSeeded)
+                                    {
+                                        // Upgrade smoothly from pre-read history without double-counting writes
+                                        CreditSpan(startUnix, nowUnix, 0, 0, rBytes, rOps);
+                                        prev.ReadSeeded = true;
+                                        _dirty = true;
+                                    }
+                                    else
+                                    {
+                                        long dRb = rBytes - prev.ReadBytes;
+                                        long dRo = rOps - prev.ReadOps;
+                                        if (dRb > 0 || dRo > 0)
+                                        {
+                                            var r = GetOrCreateSlot(curSlotId);
+                                            if (dRb > 0) r.AgyReadBytes += dRb;
+                                            if (dRo > 0) r.AgyReadOps += dRo;
+                                            _dirty = true;
+                                        }
                                     }
                                     prev.WriteBytes = wBytes;
                                     prev.WriteOps = wOps;
+                                    prev.ReadBytes = rBytes;
+                                    prev.ReadOps = rOps;
                                     prev.LastSeenUnix = nowUnix;
                                 }
                                 else
                                 {
-                                    // Brand-new process seen for first time: backfill proportionally across its actual lifetime
-                                    CreditAgySpan(startUnix, nowUnix, wBytes, wOps);
+                                    CreditSpan(startUnix, nowUnix, wBytes, wOps, rBytes, rOps);
                                     _knownProcs[key] = new ProcWater
                                     {
                                         WriteBytes = wBytes,
                                         WriteOps = wOps,
+                                        ReadBytes = rBytes,
+                                        ReadOps = rOps,
+                                        ReadSeeded = true,
                                         LastSeenUnix = nowUnix
                                     };
                                     _dirty = true;
@@ -336,27 +401,47 @@ namespace AGYPulse
                 }
                 catch { }
 
-                // 2. Track real NVMe hardware Host Writes delta
-                if (ssd != null && ssd.Available && ssd.HostWritesGb > 0)
+                // 2. Track real NVMe hardware Host Writes & Host Reads deltas
+                if (ssd != null && ssd.Available)
                 {
-                    if (_lastSsdHostWritesGb >= 0 && ssd.HostWritesGb > _lastSsdHostWritesGb)
+                    if (ssd.HostWritesGb > 0)
                     {
-                        double deltaGb = ssd.HostWritesGb - _lastSsdHostWritesGb;
-                        if (deltaGb > 0 && deltaGb < 2048.0) // sanity bound
+                        if (_lastSsdHostWritesGb >= 0 && ssd.HostWritesGb > _lastSsdHostWritesGb)
                         {
-                            long dBytes = (long)(deltaGb * 1073741824.0);
-                            GetOrCreateSlot(curSlotId).SsdBytes += dBytes;
+                            double deltaGb = ssd.HostWritesGb - _lastSsdHostWritesGb;
+                            if (deltaGb > 0 && deltaGb < 2048.0)
+                            {
+                                GetOrCreateSlot(curSlotId).SsdBytes += (long)(deltaGb * 1073741824.0);
+                                _dirty = true;
+                            }
+                        }
+                        if (_lastSsdHostWritesGb < 0 || ssd.HostWritesGb > _lastSsdHostWritesGb)
+                        {
+                            _lastSsdHostWritesGb = ssd.HostWritesGb;
                             _dirty = true;
                         }
                     }
-                    if (_lastSsdHostWritesGb < 0 || ssd.HostWritesGb > _lastSsdHostWritesGb)
+
+                    if (ssd.HostReadsGb > 0)
                     {
-                        _lastSsdHostWritesGb = ssd.HostWritesGb;
-                        _dirty = true;
+                        if (_lastSsdHostReadsGb >= 0 && ssd.HostReadsGb > _lastSsdHostReadsGb)
+                        {
+                            double deltaGb = ssd.HostReadsGb - _lastSsdHostReadsGb;
+                            if (deltaGb > 0 && deltaGb < 2048.0)
+                            {
+                                GetOrCreateSlot(curSlotId).SsdReadBytes += (long)(deltaGb * 1073741824.0);
+                                _dirty = true;
+                            }
+                        }
+                        if (_lastSsdHostReadsGb < 0 || ssd.HostReadsGb > _lastSsdHostReadsGb)
+                        {
+                            _lastSsdHostReadsGb = ssd.HostReadsGb;
+                            _dirty = true;
+                        }
                     }
                 }
 
-                // 3. Compact slots older than 15 days into all-time base & prune dead procs (>3 days)
+                // 3. Compact old slots (>15d) into all-time base & prune dead procs
                 long cutoffSlot = (nowUnix - (15L * 86400L)) / 1800L;
                 var oldSlots = _slots.Keys.Where(k => k < cutoffSlot).ToList();
                 foreach (var sid in oldSlots)
@@ -365,6 +450,9 @@ namespace AGYPulse
                     _allTimeBaseAgyBytes += r.AgyBytes;
                     _allTimeBaseAgyOps += r.AgyOps;
                     _allTimeBaseSsdBytes += r.SsdBytes;
+                    _allTimeBaseAgyReadBytes += r.AgyReadBytes;
+                    _allTimeBaseAgyReadOps += r.AgyReadOps;
+                    _allTimeBaseSsdReadBytes += r.SsdReadBytes;
                     _slots.Remove(sid);
                     _dirty = true;
                 }
@@ -387,10 +475,12 @@ namespace AGYPulse
                 {
                     AgyBytes = _allTimeBaseAgyBytes,
                     AgyOps = _allTimeBaseAgyOps,
-                    SsdBytes = _allTimeBaseSsdBytes
+                    SsdBytes = _allTimeBaseSsdBytes,
+                    AgyReadBytes = _allTimeBaseAgyReadBytes,
+                    AgyReadOps = _allTimeBaseAgyReadOps,
+                    SsdReadBytes = _allTimeBaseSsdReadBytes
                 };
 
-                // Series templates
                 for (int i = 0; i < 10; i++)
                 {
                     var dt = UnixEpoch.AddSeconds(win5hStart + (i + 1) * 1800L).ToLocalTime();
@@ -419,71 +509,68 @@ namespace AGYPulse
                     s14Map[dk] = pt;
                 }
 
+                Action<WriteBucket, SlotRec> addSlot = (bk, sr) =>
+                {
+                    bk.AgyBytes += sr.AgyBytes;
+                    bk.AgyOps += sr.AgyOps;
+                    bk.SsdBytes += sr.SsdBytes;
+                    bk.AgyReadBytes += sr.AgyReadBytes;
+                    bk.AgyReadOps += sr.AgyReadOps;
+                    bk.SsdReadBytes += sr.SsdReadBytes;
+                };
+
+                Action<WriteSeriesPoint, SlotRec> addPt = (pt, sr) =>
+                {
+                    pt.AgyBytes += sr.AgyBytes;
+                    pt.SsdBytes += sr.SsdBytes;
+                    pt.AgyOps += sr.AgyOps;
+                    pt.AgyReadBytes += sr.AgyReadBytes;
+                    pt.SsdReadBytes += sr.SsdReadBytes;
+                    pt.AgyReadOps += sr.AgyReadOps;
+                };
+
                 foreach (var kv in _slots)
                 {
-                    long slotUnix = kv.Key * 1800L + 900L; // midpoint of 30-min slot
+                    long slotUnix = kv.Key * 1800L + 900L;
                     var r = kv.Value;
 
-                    bAll.AgyBytes += r.AgyBytes;
-                    bAll.AgyOps += r.AgyOps;
-                    bAll.SsdBytes += r.SsdBytes;
+                    addSlot(bAll, r);
 
                     var localDt = UnixEpoch.AddSeconds(slotUnix).ToLocalTime();
                     string dk = localDt.ToString("yyyy-MM-dd");
 
                     WriteSeriesPoint p14;
-                    if (s14Map.TryGetValue(dk, out p14))
-                    {
-                        p14.AgyBytes += r.AgyBytes;
-                        p14.SsdBytes += r.SsdBytes;
-                        p14.AgyOps += r.AgyOps;
-                    }
+                    if (s14Map.TryGetValue(dk, out p14)) addPt(p14, r);
 
                     if (slotUnix >= win7dStart)
                     {
-                        b7d.AgyBytes += r.AgyBytes;
-                        b7d.AgyOps += r.AgyOps;
-                        b7d.SsdBytes += r.SsdBytes;
+                        addSlot(b7d, r);
                         WriteSeriesPoint p7;
-                        if (s7Map.TryGetValue(dk, out p7))
-                        {
-                            p7.AgyBytes += r.AgyBytes;
-                            p7.SsdBytes += r.SsdBytes;
-                            p7.AgyOps += r.AgyOps;
-                        }
+                        if (s7Map.TryGetValue(dk, out p7)) addPt(p7, r);
                     }
 
                     if (slotUnix >= todayStartUnix)
                     {
-                        bToday.AgyBytes += r.AgyBytes;
-                        bToday.AgyOps += r.AgyOps;
-                        bToday.SsdBytes += r.SsdBytes;
+                        addSlot(bToday, r);
                         int h = localDt.Hour;
-                        if (h >= 0 && h < 24)
-                        {
-                            bToday.Series[h].AgyBytes += r.AgyBytes;
-                            bToday.Series[h].SsdBytes += r.SsdBytes;
-                            bToday.Series[h].AgyOps += r.AgyOps;
-                        }
+                        if (h >= 0 && h < 24) addPt(bToday.Series[h], r);
                     }
 
                     if (slotUnix >= win5hStart)
                     {
-                        b5h.AgyBytes += r.AgyBytes;
-                        b5h.AgyOps += r.AgyOps;
-                        b5h.SsdBytes += r.SsdBytes;
+                        addSlot(b5h, r);
                         int idx = (int)((slotUnix - win5hStart) / 1800L);
                         if (idx < 0) idx = 0; if (idx > 9) idx = 9;
-                        b5h.Series[idx].AgyBytes += r.AgyBytes;
-                        b5h.Series[idx].SsdBytes += r.SsdBytes;
-                        b5h.Series[idx].AgyOps += r.AgyOps;
+                        addPt(b5h.Series[idx], r);
                     }
                 }
 
                 return new WritesSnapshot
                 {
-                    LiveSessionAgyBytes = liveBytes,
-                    LiveSessionAgyOps = liveOps,
+                    LiveSessionAgyBytes = liveWBytes,
+                    LiveSessionAgyOps = liveWOps,
+                    LiveSessionAgyReadBytes = liveRBytes,
+                    LiveSessionAgyReadOps = liveROps,
                     LiveAgyProcCount = liveProcs,
                     Buckets = new Dictionary<string, WriteBucket>
                     {
