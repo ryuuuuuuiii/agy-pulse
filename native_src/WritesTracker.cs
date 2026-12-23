@@ -122,6 +122,8 @@ namespace AGYPulse
             LoadHistory();
         }
 
+        private const int HistorySchemaVersion = 2;
+
         private void LoadHistory()
         {
             try
@@ -130,6 +132,13 @@ namespace AGYPulse
                 var raw = File.ReadAllText(HistoryPath, Encoding.UTF8);
                 var root = Json.Deserialize<Dictionary<string, object>>(raw);
                 if (root == null) return;
+
+                // Discard pre-v2 files that contained evenly backfilled slots across idle hours
+                if (ReadLong(root, "schema_version") < HistorySchemaVersion)
+                {
+                    _dirty = true;
+                    return;
+                }
 
                 _allTimeBaseAgyBytes = ReadLong(root, "base_agy_bytes");
                 _allTimeBaseAgyOps = ReadLong(root, "base_agy_ops");
@@ -219,6 +228,7 @@ namespace AGYPulse
                 }
                 var root = new Dictionary<string, object>
                 {
+                    { "schema_version", HistorySchemaVersion },
                     { "base_agy_bytes", _allTimeBaseAgyBytes },
                     { "base_agy_ops", _allTimeBaseAgyOps },
                     { "base_ssd_bytes", _allTimeBaseSsdBytes },
@@ -249,32 +259,6 @@ namespace AGYPulse
                 _slots[slotId] = rec;
             }
             return rec;
-        }
-
-        private void CreditSpan(long startUnix, long endUnix, long wBytes, long wOps, long rBytes, long rOps)
-        {
-            if (wBytes <= 0 && wOps <= 0 && rBytes <= 0 && rOps <= 0) return;
-            long endSlot = endUnix / 1800L;
-            long startSlot = startUnix > 0 ? (startUnix / 1800L) : endSlot;
-            if (startSlot > endSlot) startSlot = endSlot;
-            if (endSlot - startSlot > 47) startSlot = endSlot - 47;
-
-            long count = (endSlot - startSlot) + 1;
-            long perWb = wBytes / count, remWb = wBytes % count;
-            long perWo = wOps / count, remWo = wOps % count;
-            long perRb = rBytes / count, remRb = rBytes % count;
-            long perRo = rOps / count, remRo = rOps % count;
-
-            for (long s = startSlot; s <= endSlot; s++)
-            {
-                var r = GetOrCreateSlot(s);
-                bool last = (s == endSlot);
-                r.AgyBytes += perWb + (last ? remWb : 0);
-                r.AgyOps += perWo + (last ? remWo : 0);
-                r.AgyReadBytes += perRb + (last ? remRb : 0);
-                r.AgyReadOps += perRo + (last ? remRo : 0);
-            }
-            _dirty = true;
         }
 
         private static bool IsAgyProcessName(string name)
@@ -349,8 +333,7 @@ namespace AGYPulse
                                     }
                                     if (!prev.ReadSeeded)
                                     {
-                                        // Upgrade smoothly from pre-read history without double-counting writes
-                                        CreditSpan(startUnix, nowUnix, 0, 0, rBytes, rOps);
+                                        // Seed baseline only — never backfill across past idle hours
                                         prev.ReadSeeded = true;
                                         _dirty = true;
                                     }
@@ -374,7 +357,17 @@ namespace AGYPulse
                                 }
                                 else
                                 {
-                                    CreditSpan(startUnix, nowUnix, wBytes, wOps, rBytes, rOps);
+                                    // Record immediately ONLY if the process started in this exact 30-min slot;
+                                    // otherwise just seed its watermark so future real-time deltas are tracked accurately.
+                                    long startSlot = startUnix > 0 ? (startUnix / 1800L) : -1L;
+                                    if (startSlot == curSlotId && (wBytes > 0 || wOps > 0 || rBytes > 0 || rOps > 0))
+                                    {
+                                        var r = GetOrCreateSlot(curSlotId);
+                                        r.AgyBytes += wBytes;
+                                        r.AgyOps += wOps;
+                                        r.AgyReadBytes += rBytes;
+                                        r.AgyReadOps += rOps;
+                                    }
                                     _knownProcs[key] = new ProcWater
                                     {
                                         WriteBytes = wBytes,
